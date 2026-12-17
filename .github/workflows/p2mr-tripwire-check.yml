@@ -1,0 +1,82 @@
+# Throwaway check on the operator's fork (not for upstream): build bitcoind at the base commit and at
+# the fix commit of PR shrincsnet/bitcoin-dev#94, then run the extended feature_p2mr.py from the fix
+# against each. Expected: the base build fails the new P2A assertion, the fix build passes.
+name: p2mr-tripwire-check
+
+on:
+  push:
+    branches: [ci/p2mr-tripwire-check]
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: base-52785a92f
+            ref: 52785a92f5cbfa7af4be66354b151d7717b0b38f
+          - name: fix-cea0c16f2
+            ref: cea0c16f21c9a735ec40fd8785c58510ddd3b729
+    env:
+      FIX_SHA: cea0c16f21c9a735ec40fd8785c58510ddd3b729
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          fetch-depth: 1
+
+      - name: Fetch the extended test from the fix commit
+        run: |
+          git fetch --depth 1 origin "$FIX_SHA"
+          git show "$FIX_SHA:test/functional/feature_p2mr.py" > /tmp/feature_p2mr_new.py
+          wc -l /tmp/feature_p2mr_new.py
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake pkgconf python3 ccache \
+            libevent-dev libboost-dev libsqlite3-dev
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -DBUILD_GUI=OFF -DENABLE_IPC=OFF -DWITH_ZMQ=OFF -DBUILD_BENCH=OFF \
+            -DBUILD_FUZZ_BINARY=OFF -DBUILD_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build bitcoind and bitcoin-cli
+        run: cmake --build build -j"$(nproc)" --target bitcoind bitcoin-cli
+
+      - name: Run the extended feature_p2mr.py
+        id: run
+        continue-on-error: true
+        run: |
+          cp /tmp/feature_p2mr_new.py build/test/functional/feature_p2mr_new.py
+          set +e
+          python3 -X faulthandler build/test/functional/feature_p2mr_new.py --tmpdir="$RUNNER_TEMP/ft" 2>&1 | tee "$RUNNER_TEMP/feature_p2mr_new.out"
+          rc=${PIPESTATUS[0]}
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          {
+            echo "## ${{ matrix.name }}: exit code $rc"
+            echo
+            echo '```'
+            grep -E 'INFO\): (Spends through|A P2A|  including)|AssertionError|Tests successful|Test failed|Fatal Python' "$RUNNER_TEMP/feature_p2mr_new.out" | head -20
+            grep -B3 -m1 'AssertionError' "$RUNNER_TEMP/feature_p2mr_new.out" | grep -E 'feature_p2mr_new.py", line|assert ' | tail -2
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/feature_p2mr_new.out
+            ${{ runner.temp }}/ft/test_framework.log
+          if-no-files-found: ignore
+
+      - name: Result
+        run: echo "${{ matrix.name }} exit code ${{ steps.run.outputs.rc }}"
