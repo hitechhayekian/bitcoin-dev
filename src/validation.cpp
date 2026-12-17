@@ -3170,13 +3170,8 @@ bool Chainstate::ConnectTip(
         // the UTXO set or in the mempool.
         if (const Coin& marker{CoinsTip().AccessCoin(GetP2MRTripwireMarker())}; !marker.IsSpent() && marker.nHeight == static_cast<uint32_t>(pindexNew->nHeight)) {
             const CCoinsViewMemPool view{&CoinsTip(), *m_mempool};
-            std::vector<CTransactionRef> ecc_spends;
-            for (const CTxMemPoolEntry& entry : m_mempool->entryAll()) {
-                if (SpendsP2MREccLeaf(entry.GetTx(), view)) ecc_spends.push_back(entry.GetSharedTx());
-            }
-            for (const CTransactionRef& tx : ecc_spends) {
-                m_mempool->removeRecursive(*tx, MemPoolRemovalReason::CONFLICT);
-            }
+            m_mempool->removeMatching([&](const CTxMemPoolEntry& entry) { return SpendsP2MREccLeaf(entry.GetTx(), view); },
+                                      MemPoolRemovalReason::CONFLICT);
         }
     }
     // Update m_chain & related variables.
