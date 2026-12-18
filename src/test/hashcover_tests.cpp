@@ -137,7 +137,7 @@ BOOST_AUTO_TEST_CASE(hashcover_script_assets)
         const script_verify_flags test_flags{ParseReferenceFlags(test["flags"].get_str())};
         const bool success{test.exists("success")};
         const UniValue& spend{success ? test["success"] : test["failure"]};
-        ScriptError err;
+        ScriptError err{SCRIPT_ERR_OK};
 
         if (IsLeafVersion0xc2Entry(comment)) {
             // Valid in the reference; here the leaf runs under the PQC leaf version's rules and
@@ -207,14 +207,14 @@ BOOST_AUTO_TEST_CASE(element_size_limit)
             std::vector<std::vector<unsigned char>> stack{large};
             if (script[0] == OP_1) stack.push_back({0x01});
             ScriptExecutionData execdata;
-            ScriptError err;
+            ScriptError err{SCRIPT_ERR_OK};
             BOOST_CHECK_MESSAGE(EvalScript(stack, script, flags, checker, sigversion, execdata, &err), ScriptErrorString(err));
         }
         // A 600-byte push: over the limit unless it was raised.
         const CScript push{CScript{} << large << OP_DROP << OP_1};
         std::vector<std::vector<unsigned char>> stack;
         ScriptExecutionData execdata;
-        ScriptError err;
+        ScriptError err{SCRIPT_ERR_OK};
         BOOST_CHECK(!EvalScript(stack, push, flags, checker, sigversion, execdata, &err));
         BOOST_CHECK_EQUAL(err, SCRIPT_ERR_PUSH_SIZE);
         for (const unsigned int limit : {MAX_SHRINCS_SCRIPT_ELEMENT_SIZE, MAX_P2MR_PQC_SCRIPT_ELEMENT_SIZE}) {
@@ -235,7 +235,7 @@ BOOST_AUTO_TEST_CASE(opcodes_only_in_tapscript)
         for (const SigVersion sigversion : {SigVersion::BASE, SigVersion::WITNESS_V0, SigVersion::P2MR_PQC, SigVersion::P2MR_ECC}) {
             std::vector<std::vector<unsigned char>> stack{{0x01}, {0x01}, {0x01}};
             ScriptExecutionData execdata;
-            ScriptError err;
+            ScriptError err{SCRIPT_ERR_OK};
             BOOST_CHECK(!EvalScript(stack, CScript{} << op, flags, checker, sigversion, execdata, &err));
             BOOST_CHECK_EQUAL(err, SCRIPT_ERR_BAD_OPCODE);
         }
@@ -264,7 +264,7 @@ ScriptError SpendP2MR(const CScript& leaf_script, uint8_t leaf_version, std::vec
     const CTransaction tx{mtx};
     PrecomputedTransactionData txdata;
     txdata.Init(tx, {CTxOut{1000, spk}});
-    ScriptError err;
+    ScriptError err{SCRIPT_ERR_OK};
     VerifyScript(CScript{}, spk, &tx.vin[0].scriptWitness, flags, TransactionSignatureChecker{&tx, 0, 1000, txdata, MissingDataBehavior::FAIL}, &err);
     return err;
 }
