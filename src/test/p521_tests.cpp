@@ -56,8 +56,7 @@ BOOST_AUTO_TEST_CASE(pubkey_validity)
     BOOST_CHECK(p521::IsValidPubKey(pubkey));
     BOOST_CHECK(!p521::IsValidPubKey(std::span{pubkey}.first(65)));
     // So is a valid key with one more byte (FND-082258).
-    auto longer{pubkey};
-    longer.push_back(0);
+    const std::vector<unsigned char> longer(p521::PUBKEY_SIZE + 1, 0);
     BOOST_CHECK(!p521::IsValidPubKey(longer));
     BOOST_CHECK(!p521::IsValidPubKey({}));
     // p itself, and anything of 522 bits or more, is not a field element.
