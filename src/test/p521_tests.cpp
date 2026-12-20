@@ -5,6 +5,7 @@
 #include <crypto/p521.h>
 
 #include <test/data/p521_schnorr_vectors.json.h>
+#include <test/data/p521_tapscript_schnorr_vectors.json.h>
 #include <test/util/json.h>
 #include <test/util/setup_common.h>
 #include <univalue.h>
@@ -15,6 +16,21 @@
 #include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(p521_tests, BasicTestingSetup)
+
+// bip-p521-schnorr vectors from rbitcoin-org/bitcoin 823292296d, for the packed66 verifier.
+// A valid signature of one scheme is invalid in the other.
+BOOST_AUTO_TEST_CASE(tapscript_schnorr_vectors)
+{
+    const UniValue vectors{read_json(json_tests::p521_tapscript_schnorr_vectors)};
+    BOOST_REQUIRE_EQUAL(vectors.size(), 19U);
+    for (const auto& vec : vectors.getValues()) {
+        const auto msg{ParseHex(vec["msg"].get_str())};
+        const auto sig{ParseHex(vec["sig"].get_str())};
+        const auto pubkey{ParseHex(vec["pubkey"].get_str())};
+        BOOST_CHECK_MESSAGE(p521::VerifyPacked(msg, sig, pubkey) == vec["valid"].get_bool(), vec["comment"].get_str());
+        if (vec["valid"].get_bool()) BOOST_CHECK(!p521::VerifySchnorr(msg, sig, pubkey));
+    }
+}
 
 // The vectors come from an independent implementation with Python integers,
 // test/functional/test_framework/crypto/p521.py.
@@ -30,6 +46,7 @@ BOOST_AUTO_TEST_CASE(reference_vectors)
         BOOST_CHECK_MESSAGE(p521::VerifySchnorr(msg, sig, pubkey) == expected, vec["comment"].get_str());
         if (!expected) continue;
         ++valid;
+        BOOST_CHECK(!p521::VerifyPacked(msg, sig, pubkey));
         BOOST_CHECK(p521::IsValidPubKey(pubkey));
         // Every single-bit change of a valid signature is invalid.
         for (size_t pos = 0; pos < sig.size(); ++pos) {
